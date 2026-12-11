@@ -1,0 +1,52 @@
+name: "Copilot Setup Steps"
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 59
+    permissions:
+      contents: read
+
+    env:
+      UV_PYTHON: "3.13"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Pin the uv cache to native source builds
+        run: grep -E 'source = \{ git' uv.lock > .uv-cache-key || true
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          cache-dependency-glob: .uv-cache-key
+          cache-suffix: py313-dev
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Cache Rust native builds
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: exp/runtime/gateway/native
+
+      - name: Install locked development dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Verify imports and focused package behavior
+        run: |
+          uv run python -c "import exp, exp_gateway_native; assert callable(exp.compose_router); assert callable(exp_gateway_native.serve)"
+          uv run pytest -q exp/cli/app_test.py -k "not live"
